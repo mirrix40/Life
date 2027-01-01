@@ -113,7 +113,7 @@ input{font:inherit;width:100%;padding:12px;border-radius:12px;border:1px solid v
   <div class="carril" id="bolsa"></div>
   <div id="parque" hidden>
     <strong>🌳 Parque</strong>
-    <small>Cuentas de prueba: todavía no son personas reales. Toca una para ver opciones.</small>
+    <small>Aquí hay personas reales. No des tu dirección, teléfono ni contraseñas. Toca un nombre para bloquear o reportar.</small>
     <div class="cuentas" id="cuentas"></div>
     <div id="perfil"></div>
     <div id="chat" aria-live="polite"></div>
@@ -269,29 +269,35 @@ function nombrarConstructora(){
   const x=el("button","✖️ Cerrar");x.style.background="var(--mut)";x.onclick=cerrarMenu;
   m.append(el("strong","🏗️ Tu constructora"),i,c,x);m.scrollIntoView({block:"nearest"});
 }
-const CUENTAS=["Sofi","Mateo","Vale"];
-const RESPUESTAS=["¡Hola! ¿De dónde eres?","Qué lindo está el parque hoy 🌳","¿En qué trabajas?","Jaja, me caes bien 😄"];
-let enParque=false,elegida=null,bloqueadas=[],mensajes=[["Sofi","¡Hola a todos! 👋"]],turnoResp=0;
+let enParque=false,elegida=null;
 function pintarParque(){
+  if(!s)return;
   $("parque").hidden=!(enParque&&vista==="vida");
-  const c=$("cuentas");c.textContent="";
-  [s.nombre+" (tú)",...CUENTAS.filter(n=>!bloqueadas.includes(n))].forEach((n,k)=>{const b=el("button","🟢 "+n);if(!k)b.disabled=true;else b.onclick=()=>{elegida=n;pintarParque()};c.append(b)});
-  const p=$("perfil");p.textContent="";
+  const o=window.online,c=$("cuentas"),p=$("perfil"),ch=$("chat"),bloq=s.bloqueados||[];
+  c.textContent="";p.textContent="";ch.textContent="";
+  $("mensaje").disabled=$("enviar").disabled=!o;
+  if(!o){ch.append(el("p","Crea una cuenta o entra (arriba, en Tu cuenta) para chatear con personas reales."));return}
+  const yo=el("button","🟢 "+s.nombre+" (tú)");yo.disabled=true;c.append(yo);
+  Object.entries(o.gente).filter(([id])=>id!==o.yo&&!bloq.includes(id)).forEach(([id,nombre])=>{
+    const x=el("button","🟢 "+nombre);x.onclick=()=>{elegida={id,nombre};pintarParque()};c.append(x)});
   if(elegida){
-    if(!s.pareja){const i=el("button",`💘 Invitar a salir a ${elegida}`);i.className="ancho";i.onclick=()=>{s.pareja=elegida;s.amor=25;s.msg=`${elegida} aceptó salir contigo. Mira en Vida.`;elegida=null;guardar();pintar()};p.append(i)}
-    const x=el("button",`🚫 Bloquear a ${elegida}`);x.className="ancho";x.style.margin="6px 0";x.style.background="var(--mut)";
-    x.onclick=()=>{bloqueadas.push(elegida);s.msg=`Bloqueaste a ${elegida}.`;elegida=null;pintar()};p.append(x);
+    const boton=(t,hacer)=>{const x=el("button",t);x.className="ancho";x.style.marginBottom="6px";x.style.background="var(--mut)";x.onclick=hacer;p.append(x)};
+    boton(`🚫 Bloquear a ${elegida.nombre}`,()=>{s.bloqueados=[...bloq,elegida.id];s.msg=`Bloqueaste a ${elegida.nombre}.`;elegida=null;guardar();pintar()});
+    boton(`⚠️ Reportar a ${elegida.nombre}`,async()=>{const e=elegida;elegida=null;const ok=await o.reportar(e.id);s.msg=ok?`Reportaste a ${e.nombre}. Gracias por avisar.`:"No se pudo enviar el reporte.";pintar()});
+    boton("✖️ Cerrar",()=>{elegida=null;pintarParque()});
   }
-  const ch=$("chat");ch.textContent="";
-  mensajes.filter(([n])=>!bloqueadas.includes(n)).forEach(([n,t])=>{const q=el("p","");q.append(el("strong",n+": "),t);ch.append(q)});
+  const visibles=o.msgs.filter(m=>!bloq.includes(m.user_id));
+  if(!visibles.length)ch.append(el("p","Todavía no hay mensajes. ¡Saluda!"));
+  visibles.forEach(m=>{const q=el("p",""),n=el("strong",m.nombre+": ");
+    if(m.user_id!==o.yo)n.onclick=()=>{elegida={id:m.user_id,nombre:m.nombre};pintarParque()};
+    q.append(n,m.texto);ch.append(q)});
   ch.scrollTop=ch.scrollHeight;
 }
-function enviar(){
-  const t=$("mensaje").value.trim();if(!t)return;
-  $("mensaje").value="";mensajes.push([s.nombre,t]);completar();s.mis.mensajes++;guardar();pintarParque();
-  const libres=CUENTAS.filter(n=>!bloqueadas.includes(n));if(!libres.length)return;
-  const k=turnoResp++;
-  setTimeout(()=>{mensajes.push([libres[k%libres.length],RESPUESTAS[k%RESPUESTAS.length]]);if(s)pintarParque()},1200);
+async function enviar(){
+  const t=$("mensaje").value.trim(),o=window.online;if(!t||!o)return;
+  $("mensaje").value="";
+  if(await o.enviar(t)){completar();s.mis.mensajes++;guardar();pintar()}
+  else{$("mensaje").value=t;s.msg="No se envió. No se permiten enlaces ni teléfonos, y hay que esperar 2 segundos entre mensajes.";pintar()}
 }
 function pedirCancion(){
   const m=$("menu");m.textContent="";m.hidden=false;
@@ -450,7 +456,7 @@ function pintar(){
   comer("☕ Cafetería",20,25);comer("🍔 Hamburguesería",40,55);comer("🍕 Pizzería",60,90);
   fila("vida","🏥 Hospital","⏱️ 2 min · $100 · recupera toda tu salud",s.tarea?"Ocupado":"Curarme",!s.tarea&&s.dinero>=100&&s.salud<100,()=>{s.dinero-=100;actividad("hospital","Consulta en el hospital")});
   fila("vida","🌳 Parque","Mira quién está y chatea",enParque?"Salir del parque":"Entrar",true,()=>{enParque=!enParque});
-  if(!s.pareja){}
+  if(!s.pareja)fila("vida","💘 Conocer a alguien","Personaje del juego (no es una persona real)","Conocer",true,()=>{s.pareja=NOMBRES[Math.floor(Math.random()*NOMBRES.length)];s.amor=25;s.msg=`Conociste a ${s.pareja}.`});
   else if(!s.casados){
     if(s.amor<100)fila("vida",`💐 Cita con ${s.pareja}`,`Amor ${s.amor}/100 · $60`,"Invitar",s.dinero>=60,()=>{s.dinero-=60;s.amor+=25;s.msg=`La pasaste muy bien con ${s.pareja}.`});
     else fila("vida",`💍 Boda con ${s.pareja}`,"Fiesta de bodas · $1500","Casarme",s.dinero>=1500,()=>{s.dinero-=1500;s.casados=true;s.msg=`¡Te casaste con ${s.pareja}! 🎉`});
@@ -588,9 +594,27 @@ setInterval(()=>{revisar();contadores()},1000);
   const db=window.supabase.createClient("https://jweqjnacwuhwetfukdef.supabase.co","sb_publishable_YVUDZ-O7E_JHYrb-Sr5apQ_DUqRPVDU");
   let usuario=null,espera=null,lista=false;
 
+  let sala=null,nombreEnSala="";
+  const refrescar=()=>{if(s)pintarParque()};
+  function unirParque(){
+    if(!s)return;
+    if(sala){if(nombreEnSala!==s.nombre){nombreEnSala=s.nombre;sala.track({nombre:s.nombre})}return}
+    const o=window.online={yo:usuario.id,gente:{},msgs:[],
+      enviar:async texto=>{const {error}=await db.from("mensajes").insert({nombre:s.nombre,texto});if(!error)cargar();return !error},
+      reportar:async id=>{const texto=o.msgs.filter(m=>m.user_id===id).slice(-5).map(m=>m.texto).join(" | ");const {error}=await db.from("reportes").insert({reportado:id,mensajes:texto});return !error}};
+    const cargar=async()=>{const {data,error}=await db.from("mensajes").select("id,user_id,nombre,texto").order("id",{ascending:false}).limit(50);if(!error&&window.online===o){o.msgs=data.reverse();refrescar()}};
+    nombreEnSala=s.nombre;
+    sala=db.channel("parque",{config:{presence:{key:usuario.id}}});
+    sala.on("presence",{event:"sync"},()=>{o.gente={};Object.entries(sala.presenceState()).forEach(([id,v])=>o.gente[id]=String(v[0]?.nombre||"Jugador").slice(0,20));refrescar()})
+      .on("postgres_changes",{event:"INSERT",schema:"public",table:"mensajes"},cargar)
+      .subscribe(e=>{if(e==="SUBSCRIBED"){sala.track({nombre:s?.nombre||nombreEnSala});cargar()}});
+  }
+  function salirParque(){if(sala)db.removeChannel(sala);sala=null;window.online=null;elegida=null;refrescar()}
+
   async function subir(){
     clearTimeout(espera);
     if(!usuario||!lista||!s)return true;
+    unirParque();
     s._uid=usuario.id;
     const {error}=await db.from("partidas").upsert({user_id:usuario.id,nombre:s.nombre,datos:s,actualizado:new Date().toISOString()});
     estado(error?"⚠️ No se pudo guardar en internet. Sigue guardado en este teléfono.":`✅ ${usuario.email} · guardado en internet`);
@@ -631,7 +655,7 @@ setInterval(()=>{revisar();contadores()},1000);
   $("cEntrar").onclick=()=>acceder(false);
   $("cSalir").onclick=async()=>{
     if(!await subir())return; // no borrar nada si no se pudo guardar
-    await db.auth.signOut();s=null;
+    salirParque();await db.auth.signOut();s=null;
     try{localStorage.removeItem(KEY)}catch(e){}
     cerrarMenu();pintar();sinSesion();
   };
